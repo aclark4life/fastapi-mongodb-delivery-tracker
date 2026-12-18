@@ -31,10 +31,12 @@ async def db_lifespan(app: FastAPI):
     )
     app.state.database = app.state.mongodb_client.get_database(settings.MONGODB_DATABASE)
 
-    ping_response = await app.state.database.command("ping")
-    if int(ping_response["ok"]) != 1:
-        raise RuntimeError("Problem connecting to database cluster.")
+    # Validate the settings before any database work; a missing URI fails here,
+    # not at import time, so the module stays importable (and testable) without a .env
+    settings.validate()
 
+    # ping raises on failure, so reaching the next line means the cluster answered
+    await app.state.database.command("ping")
     logger.info("MongoDB connected successfully")
 
     await create_indexes(app.state.database)
@@ -79,7 +81,10 @@ async def update_location(delivery_id: str, data: LocationUpdate):
         ]
     }
 
-    # MongoDB measures how far the truck is from its customer ($geoNear)
+    # MongoDB measures how far the truck is from its customer ($geoNear).
+    # This read and the write below are two operations, so concurrent updates for
+    # one truck can interleave. An update pipeline cannot run $geoNear, so the
+    # two-step approach is the pragmatic choice here.
     distance_left = await distance_to_destination(deliveries, delivery_id, location)
 
     if distance_left is None:

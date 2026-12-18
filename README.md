@@ -20,8 +20,8 @@ Prefer to build it step by step? Follow the [tutorial](tutorial1.md).
 ### 2. Install
 
 ```bash
-git clone https://github.com/<your-username>/fastapi-location-tracker.git
-cd fastapi-location-tracker
+git clone https://github.com/<your-username>/fastapi-mongodb-delivery-tracker.git
+cd fastapi-mongodb-delivery-tracker
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
@@ -89,6 +89,14 @@ Trucks leave the depot one by one and drive to their customers, leaving a dashed
 | `WS` | `/ws/locations` | Live updates. Send `{"bounds": [west, south, east, north]}` to pick an area |
 
 Interactive docs: <http://127.0.0.1:8000/docs>
+
+## Scaling notes
+
+This demo trades scale for simplicity. Keep these points in mind before you reuse the patterns:
+
+- **One change stream per browser.** Each open map opens its own change stream against the replica set. This keeps the demo simple and shows the `$geoWithin` filter, but at scale you would open one shared change stream and fan the events out to the connected browsers yourself.
+- **The area filter runs on the full document.** The `$geoWithin` match uses `fullDocument`, fetched when the event is read. A truck that leaves the map area before the lookup is still sent once, and deletes never match, so a removed pin can linger on the client.
+- **Location updates are a read then a write.** `POST /deliveries/{id}/location` measures the distance with `$geoNear`, then writes the new location in a second operation. Concurrent updates for one truck can interleave. An update pipeline cannot run `$geoNear`, so the two-step approach is the pragmatic choice for this demo.
 
 ## Project layout
 
